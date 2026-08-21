@@ -66,7 +66,10 @@ main{max-width:640px;margin:0 auto;padding:0 12px}
 .row.is-low::before{background:var(--amber)}
 
 .name-btn{display:block;width:100%;text-align:left;padding:2px 0}
-.name{display:block;font-size:17px;font-weight:800;letter-spacing:.01em;line-height:1.35;overflow-wrap:anywhere}
+.name{display:flex;align-items:baseline;gap:2px;font-size:17px;font-weight:800;letter-spacing:.01em;line-height:1.35}
+.nm{overflow-wrap:anywhere;min-width:0}
+.chev{flex:none;margin-left:auto;padding-left:10px;color:var(--dim);font-size:16px;font-weight:800}
+.tip{margin:16px 4px -4px;font-size:12px;font-weight:700;color:var(--dim);line-height:1.6}
 .tag-buy{display:inline-block;margin-right:7px;padding:2px 6px;border-radius:2px;background:var(--red);color:#fff;font-size:11px;font-weight:800;letter-spacing:.1em;vertical-align:2px}
 .meta{display:block;margin-top:5px;font-size:13px;color:var(--dim);line-height:1.5;overflow-wrap:anywhere}
 .unit{display:inline-block;margin-right:6px;padding:1px 5px;border:1.5px solid var(--line);border-radius:2px;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--dim)}
@@ -128,6 +131,14 @@ main{max-width:640px;margin:0 auto;padding:0 12px}
 .ybar.cur i{background:var(--red)}
 .ylabels{display:flex;gap:4px;margin-top:7px}
 .ylabels span{flex:1;text-align:center;font-family:"Archivo",sans-serif;font-size:10px;font-weight:700;color:var(--dim)}
+.notice{display:flex;align-items:flex-start;gap:10px;margin:18px 0 -8px;padding:13px 14px;background:var(--ink);color:#fff;border-radius:3px;font-size:13px;font-weight:700;line-height:1.55}
+.notice span{flex:1}
+.notice button{flex:none;width:28px;height:28px;color:rgba(255,255,255,.65);font-size:17px;font-weight:800;line-height:1}
+.foot{margin-top:28px;display:flex;flex-direction:column;gap:9px}
+.foot .where{text-align:center;font-size:11.5px;font-weight:700;color:var(--dim);margin:2px 0 4px}
+.reset-btn{width:100%;padding:15px;border:2px solid var(--line);border-radius:3px;font-size:12.5px;font-weight:800;letter-spacing:.06em;color:var(--dim)}
+.reset-btn:hover{border-color:var(--dim);color:var(--ink)}
+.reset-btn.danger:hover{border-color:var(--red);color:var(--red)}
 .total{background:var(--ink);color:#fff;border-radius:3px;padding:20px}
 .total p{margin:0 0 12px;font-size:11px;font-weight:800;letter-spacing:.2em;color:rgba(255,255,255,.55)}
 .total b{font-family:"Archivo",sans-serif;font-size:38px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;display:block}
@@ -227,6 +238,18 @@ main{max-width:640px;margin:0 auto;padding:0 12px}
     <input id="f-name" type="text" placeholder="例：ごま油">
   </div>
   <div class="field">
+    <label for="f-place">保存場所</label>
+    <select id="f-place">
+      <option value="room">常温</option>
+      <option value="fridge">冷蔵</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-cat">カテゴリ</label>
+    <input id="f-cat" type="text" list="catlist" placeholder="例：油">
+    <datalist id="catlist"></datalist>
+  </div>
+  <div class="field">
     <label for="f-memo">メモ（銘柄・容量・購入先）</label>
     <input id="f-memo" type="text" placeholder="例：かどや 200ml／業務スーパー">
   </div>
@@ -258,18 +281,6 @@ main{max-width:640px;margin:0 auto;padding:0 12px}
   <div class="preview">
     <p>ボタンの表示</p>
     <div class="pv-rows" id="preview"></div>
-  </div>
-  <div class="field" style="margin-top:17px">
-    <label for="f-place">保存場所</label>
-    <select id="f-place">
-      <option value="room">常温</option>
-      <option value="fridge">冷蔵</option>
-    </select>
-  </div>
-  <div class="field">
-    <label for="f-cat">カテゴリ</label>
-    <input id="f-cat" type="text" list="catlist" placeholder="例：油">
-    <datalist id="catlist"></datalist>
   </div>
   <div class="sheet-actions">
     <button class="btn-cancel" id="btnCancel">やめる</button>
@@ -331,6 +342,8 @@ main{max-width:640px;margin:0 auto;padding:0 12px}
   </div>
   <button class="btn-del" id="btnLogDel">この記録を削除する</button>
 </div>
+
+<input type="file" id="fileIn" accept=".json,application/json" style="display:none">
 
 <script>
 const KEY='spice:v1';
@@ -417,12 +430,44 @@ function daysAgo(s){
 const yen=n=>n.toLocaleString('ja-JP');
 
 /* ---------- 保存 ---------- */
+/* ---------- PRESET の差分取り込み ---------- */
+const P_FIELDS=['place','cat','red','amber','unit','price','openMonths'];
+const presetObj=p=>({place:p[0],cat:p[1],name:p[2],red:p[3],amber:p[4],unit:p[5],price:p[6],openMonths:p[7]});
+const snapshot=o=>{const s={};P_FIELDS.forEach(f=>s[f]=o[f]);return s;};
+
+function syncPreset(s){
+  if(!s.seen) s.seen={};
+  let added=0, updated=0;
+  PRESET.forEach(p=>{
+    const po=presetObj(p);
+    const prev=s.seen[po.name];
+    const item=s.items.find(i=>i.name===po.name);
+    if(!item){
+      /* 一度も取り込んでいない名前だけ追加する（アプリ内で消したものは復活させない） */
+      if(!prev){
+        s.items.push({id:'n'+(s.seq++),memo:'',band:2,openedAt:null,bestBy:null,...po});
+        added++;
+      }
+    }else if(prev){
+      /* HTML側が変わっていて、かつアプリ内で触っていない項目だけ更新 */
+      let touched=false;
+      P_FIELDS.forEach(f=>{
+        if(prev[f]!==po[f] && item[f]===prev[f]){ item[f]=po[f]; touched=true; }
+      });
+      if(touched) updated++;
+    }
+    s.seen[po.name]=snapshot(po);
+  });
+  return {added,updated};
+}
+
 function seed(){
-  return {
-    items:PRESET.map((p,i)=>({id:'i'+i,place:p[0],cat:p[1],name:p[2],red:p[3],amber:p[4],
-      unit:p[5],price:p[6],openMonths:p[7],memo:'',band:2,openedAt:null,bestBy:null})),
-    seq:PRESET.length, lastCheck:null, log:[], logSeq:0
+  const s={
+    items:PRESET.map((p,i)=>({id:'i'+i,memo:'',band:2,openedAt:null,bestBy:null,...presetObj(p)})),
+    seq:PRESET.length, lastCheck:null, log:[], logSeq:0, seen:{}
   };
+  PRESET.forEach(p=>{ s.seen[p[2]]=snapshot(presetObj(p)); });
+  return s;
 }
 function migrate(s){
   s.items.forEach(it=>{
@@ -438,19 +483,83 @@ function migrate(s){
   if(s.logSeq===undefined) s.logSeq=s.log.length;
   return s;
 }
+let notice='';
 async function load(){
+  await Store.init();
   try{
-    const r=await window.storage.get(KEY);
-    state=r&&r.value?migrate(JSON.parse(r.value)):seed();
+    const raw=await Store.get();
+    if(raw){
+      state=migrate(JSON.parse(raw));
+      const res=syncPreset(state);
+      if(res.added||res.updated){
+        const parts=[];
+        if(res.added) parts.push(`${res.added}品目を追加`);
+        if(res.updated) parts.push(`${res.updated}品目の設定を更新`);
+        notice='HTMLの変更を取り込みました：'+parts.join('、')+'。';
+        save();
+      }
+    }else state=seed();
   }catch(e){ state=seed(); }
+  if(Store.mode==='none'){
+    notice='この環境ではデータを保存できません。閉じると消えるので、記録タブの「データを書き出す」で保管してください。';
+  }
   render();
 }
+const FILE_PREFIX='spice';
+
+/* 保存先を自動で選ぶ：
+   app   = claude.ai のプレビュー内
+   local = ダウンロードしたファイルをブラウザで開いたとき
+   none  = どちらも使えない（閉じると消える） */
+const Store={
+  mode:'none',
+  async init(){
+    if(typeof window!=='undefined' && window.storage && typeof window.storage.get==='function'){
+      this.mode='app'; return;
+    }
+    try{
+      window.localStorage.setItem('__probe__','1');
+      window.localStorage.removeItem('__probe__');
+      this.mode='local';
+    }catch(e){ this.mode='none'; }
+  },
+  async get(){
+    if(this.mode==='app'){
+      try{ const r=await window.storage.get(KEY); return r&&r.value?r.value:null; }
+      catch(e){ return null; }
+    }
+    if(this.mode==='local'){
+      try{ return window.localStorage.getItem(KEY); }catch(e){ return null; }
+    }
+    return null;
+  },
+  async set(v){
+    if(this.mode==='app'){
+      try{ await window.storage.set(KEY,v); return true; }catch(e){ return false; }
+    }
+    if(this.mode==='local'){
+      try{ window.localStorage.setItem(KEY,v); return true; }catch(e){ return false; }
+    }
+    return false;
+  }
+};
+const STORE_LABEL={app:'このプレビュー内',local:'このブラウザ',none:'保存されません'};
+
 function save(){
   clearTimeout(saveTimer);
   saveTimer=setTimeout(async()=>{
-    try{ await window.storage.set(KEY,JSON.stringify(state)); }
-    catch(e){ console.error('保存できませんでした',e); }
+    const ok=await Store.set(JSON.stringify(state));
+    if(!ok) console.error('保存できませんでした');
   },250);
+}
+
+function exportData(){
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=FILE_PREFIX+'-'+todayStr()+'.json';
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
 }
 
 /* ---------- 判定 ---------- */
@@ -560,8 +669,11 @@ function hasEarlier(){
 function render(){
   buildLastBuy();
   renderHeader();
-  document.getElementById('main').innerHTML =
+  const body =
     tab==='buy' ? viewBuy() : tab==='rec' ? viewRec() : tab==='open' ? viewOpen() : viewList(tab);
+  document.getElementById('main').innerHTML =
+    (notice?`<div class="notice"><span>${esc(notice)}</span><button id="btnNotice" aria-label="閉じる">×</button></div>`:'')
+    + body;
   renderBar();
   document.getElementById('catlist').innerHTML=
     [...new Set(state.items.map(i=>i.cat))].map(c=>`<option value="${esc(c)}">`).join('');
@@ -600,7 +712,8 @@ function chipHTML(it){
 function viewList(place){
   const items=state.items.filter(it=>it.place===place);
   const cats=[...new Set(items.map(i=>i.cat))];
-  return cats.map(cat=>`
+  return `<p class="tip">品名をタップすると、保存場所・カテゴリ・しきい値・価格を変更できます。</p>`
+    + cats.map(cat=>`
     <section class="cat">
       <div class="cat-head">${esc(cat)}</div>
       <div class="rows">${items.filter(i=>i.cat===cat).map(rowHTML).join('')}</div>
@@ -618,7 +731,7 @@ function rowHTML(it){
   if(lb) bits.push(`前回 ${shortDate(lb.date)}`);
   return `<div class="row ${st==='buy'?'is-buy':st==='low'?'is-low':''}">
     <button class="name-btn" data-edit="${it.id}">
-      <span class="name">${stockStatus(it)==='buy'?'<span class="tag-buy">買う</span>':''}${esc(it.name)}</span>
+      <span class="name">${stockStatus(it)==='buy'?'<span class="tag-buy">買う</span>':''}<span class="nm">${esc(it.name)}</span><span class="chev">›</span></span>
       ${bits.length?`<span class="meta">${bits.join('　')}</span>`:''}
     </button>
     <div class="rbot">
@@ -743,7 +856,7 @@ function viewRec(){
   if(!logs.length){
     html+=`<div class="empty"><b>この期間の記録はありません</b>
       <span>買うものタブで「買った」を押すと<br>ここに積み上がります。</span></div>
-      <button class="add-btn" id="btnLogNew">＋ 購入を手入力する</button>`;
+      <button class="add-btn" id="btnLogNew">＋ 購入を手入力する</button>`+recFooter();
     return html;
   }
 
@@ -787,8 +900,18 @@ function viewRec(){
     </div>
     ${sorted.length>histLimit?`<button class="more-btn" id="btnMore">もっと見る（残り${sorted.length-histLimit}件）</button>`:''}
     <button class="add-btn" id="btnLogNew">＋ 購入を手入力する</button>
+    ${recFooter()}
   </section>`;
   return html;
+}
+
+function recFooter(){
+  return `<div class="foot">
+    <div class="where">保存先：${STORE_LABEL[Store.mode]}</div>
+    <button class="reset-btn" id="btnExport">データを書き出す（バックアップ）</button>
+    <button class="reset-btn" id="btnImport">書き出したデータを読み込む</button>
+    <button class="reset-btn danger" id="btnReset">HTMLの内容ですべて作り直す</button>
+  </div>`;
 }
 
 function renderBar(){
@@ -852,6 +975,14 @@ document.getElementById('main').addEventListener('click',e=>{
   const lg=e.target.closest('[data-log]');
   if(lg){ openLogSheet(lg.dataset.log); return; }
 
+  if(e.target.id==='btnExport'){ exportData(); return; }
+  if(e.target.id==='btnImport'){ document.getElementById('fileIn').click(); return; }
+  if(e.target.id==='btnNotice'){ notice=''; render(); return; }
+  if(e.target.id==='btnReset'){
+    if(!confirm('すべての在庫状態・期限・購入記録を消して、HTMLの内容で作り直します。よろしいですか？')) return;
+    if(!confirm('この操作は取り消せません。本当に実行しますか？')) return;
+    state=seed(); notice='HTMLの内容で作り直しました。'; save(); render(); window.scrollTo(0,0); return;
+  }
   if(e.target.id==='btnMore'){ histLimit+=40; render(); return; }
   if(e.target.id==='btnLogNew'){ openLogSheet(null); return; }
 
@@ -1019,6 +1150,23 @@ $('btnLogDel').addEventListener('click',()=>{
   if(!confirm(`${shortDate(l.date)}「${l.name}」の記録を削除しますか？`)) return;
   state.log=state.log.filter(x=>x.id!==editingLogId);
   save(); closeAll(); render();
+});
+
+document.getElementById('fileIn').addEventListener('change',ev=>{
+  const f=ev.target.files&&ev.target.files[0];
+  if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const obj=JSON.parse(r.result);
+      if(!obj||!Array.isArray(obj.items)) throw new Error('形式が違います');
+      if(!confirm('読み込むと、いまのデータは置き換わります。よろしいですか？')) return;
+      state=migrate(obj); syncPreset(state); save();
+      notice='データを読み込みました。'; render(); window.scrollTo(0,0);
+    }catch(err){ alert('読み込めませんでした：'+err.message); }
+    finally{ ev.target.value=''; }
+  };
+  r.readAsText(f);
 });
 
 load();
