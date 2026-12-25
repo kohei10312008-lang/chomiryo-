@@ -1,5 +1,5 @@
 /* 調味料ストック Service Worker */
-const CACHE = 'chomiryo--pwa-v1';
+const CACHE = 'chomiryo--pwa-v2';
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
